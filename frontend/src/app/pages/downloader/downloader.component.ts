@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit } from '@angular/core';
 import { FormArray, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { NzMessageService } from 'ng-zorro-antd/message';
@@ -52,7 +52,8 @@ export class DownloaderComponent implements OnInit, OnDestroy {
     private api: ApiService,
     private sse: SseService,
     private message: NzMessageService,
-    private modal: NzModalService
+    private modal: NzModalService,
+    private host: ElementRef<HTMLElement>
   ) {}
 
   ngOnInit(): void {
@@ -158,6 +159,31 @@ export class DownloaderComponent implements OnInit, OnDestroy {
     if (this.items.length > 1) this.items.removeAt(i);
   }
 
+  /** Chrome tự điền ô nhập có thể không báo cho Angular → đọc lại đúng giá trị đang hiển thị */
+  private syncFormFromInputs(): void {
+    this.host.nativeElement
+      .querySelectorAll('input[formControlName]')
+      .forEach((el) => el.dispatchEvent(new Event('input')));
+  }
+
+  private missingFields(): string {
+    const missing: string[] = [];
+    if (this.form.get('savePath')?.invalid) missing.push('Đường dẫn lưu');
+    this.items.controls.forEach((c, i) => {
+      if (c.get('playlistUrl')?.invalid) missing.push(`Link playlist (dòng ${i + 1})`);
+      if (c.get('folderName')?.invalid) missing.push(`Tên folder (dòng ${i + 1})`);
+    });
+    return missing.join(', ');
+  }
+
+  private errorText(err: any, fallback: string): string {
+    // status 0 = không kết nối được: app đã tắt hoặc tab mở từ lần chạy cũ
+    if (err?.status === 0) {
+      return 'Mất kết nối tới app. Hãy bấm biểu tượng VideoDownloader để mở lại giao diện.';
+    }
+    return err?.error?.message || fallback;
+  }
+
   trackByIndex(i: number): number { return i; }
   trackByJobId(_: number, j: JobState): string { return j.jobId; }
   trackByVideoId(_: number, v: VideoInfo): string { return v.id; }
@@ -166,6 +192,7 @@ export class DownloaderComponent implements OnInit, OnDestroy {
   // Preview per row
   // ========================
   previewItem(i: number): void {
+    this.syncFormFromInputs();
     const ctrl = this.items.at(i) as FormGroup;
     const url = ctrl.get('playlistUrl')?.value;
     if (!url) { this.message.warning('Vui lòng nhập URL'); return; }
@@ -182,9 +209,9 @@ export class DownloaderComponent implements OnInit, OnDestroy {
         }
         this.message.success(`[Dòng ${i + 1}] Tìm thấy ${res.total} video · "${res.playlistTitle}"`);
       },
-      error: () => {
+      error: (err) => {
         ctrl.get('previewState')?.setValue('error');
-        this.message.error(`[Dòng ${i + 1}] Không lấy được thông tin playlist`);
+        this.message.error(`[Dòng ${i + 1}] ` + this.errorText(err, 'Không lấy được thông tin playlist'));
       },
     });
   }
@@ -193,10 +220,11 @@ export class DownloaderComponent implements OnInit, OnDestroy {
   // Start batch download
   // ========================
   startAll(): void {
+    this.syncFormFromInputs();
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       this.items.controls.forEach((c) => c.markAllAsTouched());
-      this.message.error('Vui lòng điền đầy đủ thông tin');
+      this.message.error('Còn thiếu: ' + this.missingFields());
       return;
     }
 
@@ -258,7 +286,7 @@ export class DownloaderComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.appState = this.jobStates.length > 0 ? 'done' : 'input';
-        this.message.error(err?.error?.message || 'Lỗi kết nối server');
+        this.message.error(this.errorText(err, 'Lỗi kết nối server'));
       },
     });
   }
@@ -349,7 +377,7 @@ export class DownloaderComponent implements OnInit, OnDestroy {
         this.message.success(`✅ Đã khởi động lại: ${js.folderName}`);
       },
       error: (err) => {
-        this.message.error(err?.error?.message || 'Lỗi kết nối server');
+        this.message.error(this.errorText(err, 'Lỗi kết nối server'));
       },
     });
   }
@@ -578,7 +606,7 @@ export class DownloaderComponent implements OnInit, OnDestroy {
         this.message.success(`✅ Đã khởi động retry ${totalFailed} video lỗi từ ${res.jobs.length} playlist`);
       },
       error: (err) => {
-        this.message.error(err?.error?.message || 'Lỗi kết nối server');
+        this.message.error(this.errorText(err, 'Lỗi kết nối server'));
       },
     });
   }

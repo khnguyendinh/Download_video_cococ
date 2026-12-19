@@ -10,8 +10,8 @@ Chọn một trong hai file:
 
 | File | Cách dùng |
 |---|---|
-| `VideoDownloader-Setup-1.0.0.exe` | Bấm đúp để cài. Windows hỏi quyền quản trị (admin), chọn **Yes**. Cài xong có biểu tượng **VideoDownloader** ngoài Desktop và trong Start Menu. |
-| `VideoDownloader-1.0.0-portable.zip` | Không cần cài: giải nén ra rồi bấm `VideoDownloader.exe`. |
+| `VideoDownloader-Setup-1.0.2.exe` | Bấm đúp để cài. Windows hỏi quyền quản trị (admin), chọn **Yes**. Cài xong có biểu tượng **VideoDownloader** ngoài Desktop và trong Start Menu. |
+| `VideoDownloader-1.0.2-portable.zip` | Không cần cài: giải nén ra rồi bấm `VideoDownloader.exe`. |
 
 > **Bản portable:** đặt ở thư mục có đường dẫn **không dấu tiếng Việt**, ví dụ `D:\VideoDownloader`. Nếu đặt ở `D:\Phần mềm\...` thì app sẽ không mở được.
 
@@ -126,7 +126,7 @@ Mở `app.log` bằng Notepad, kéo xuống cuối và tìm (Ctrl+F) chữ `ERRO
 Cần JDK 21, Maven, Node.js 18+ và Internet. Script tự tải yt-dlp và WiX (có kiểm tra SHA256), không cài gì vào máy.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\build-exe.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File packaging\build-exe.ps1 -Version 1.0.2
 ```
 
-Kết quả nằm trong `dist\`. Mỗi lần phát hành phải **tăng `-Version`** (ví dụ `1.0.1`) thì Windows mới hiểu là bản nâng cấp. Thư mục `dist\` không được commit vì file quá lớn.
+Kết quả nằm trong `dist\`. Mỗi lần phát hành phải **tăng `-Version`** (ví dụ `1.0.3`) thì Windows mới hiểu là bản nâng cấp. Thư mục `dist\` không được commit vì file quá lớn.

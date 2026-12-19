@@ -42,6 +42,10 @@ public class YtDlpService {
         // Thêm playlist_title vào đầu mỗi dòng
         command.add("%(playlist_title)s__SEP__%(id)s__SEP__%(title)s__SEP__%(duration_string)s__SEP__%(webpage_url)s");
         command.add("--no-warnings");
+
+        // yt-dlp.exe bỏ qua PYTHONIOENCODING, thiếu tham số này thì tên video tiếng Việt bị mất dấu
+        command.add("--encoding");
+        command.add("utf-8");
         
         command.add("--js-runtimes");
         command.add(jsRuntime);

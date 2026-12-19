@@ -46,7 +46,7 @@
           </div>
           <nz-form-item>
             <nz-form-control nzErrorTip="Vui lòng nhập đường dẫn lưu">
-              <input nz-input id="savePath" formControlName="savePath"
+              <input nz-input id="savePath" formControlName="savePath" autocomplete="off"
                 placeholder="VD: D:\Downloads hoặc E:\Videos"
                 class="dark-input" nzSize="large" />
             </nz-form-control>
@@ -85,7 +85,7 @@
                     <nz-form-control [nzErrorTip]="'URL không được để trống'">
                       <input nz-input
                         [id]="'url_' + i"
-                        formControlName="playlistUrl"
+                        formControlName="playlistUrl" autocomplete="off"
                         placeholder="https://www.youtube.com/playlist?list=PL..."
                         class="dark-input" />
                     </nz-form-control>
@@ -105,7 +105,7 @@
                     <nz-form-control [nzErrorTip]="'Tên folder không được để trống'">
                       <input nz-input
                         [id]="'folder_' + i"
-                        formControlName="folderName"
+                        formControlName="folderName" autocomplete="off"
                         placeholder="Tên folder (auto-fill khi xem trước)"
                         class="dark-input" />
                     </nz-form-control>
@@ -166,16 +166,16 @@
           </div>
           <nz-form-item>
             <nz-form-control nzErrorTip="Vui lòng nhập đường dẫn lưu">
-              <input nz-input id="savePathRunning" formControlName="savePath"
+              <input nz-input id="savePathRunning" formControlName="savePath" autocomplete="off"
                 placeholder="VD: D:\Downloads hoặc E:\Videos"
                 class="dark-input" />
             </nz-form-control>
           </nz-form-item>
           <div formArrayName="items">
             <div class="table-row" *ngFor="let item of items.controls; let i = index" [formGroupName]="i">
-              <input nz-input [id]="'url_more_' + i" formControlName="playlistUrl"
+              <input nz-input [id]="'url_more_' + i" formControlName="playlistUrl" autocomplete="off"
                 placeholder="YouTube Playlist URL" class="dark-input" style="margin-bottom:6px" />
-              <input nz-input [id]="'folder_more_' + i" formControlName="folderName"
+              <input nz-input [id]="'folder_more_' + i" formControlName="folderName" autocomplete="off"
                 placeholder="Tên folder" class="dark-input" />
             </div>
           </div>

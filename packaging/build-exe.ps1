@@ -1,10 +1,10 @@
 # Dong goi app thanh file cai dat Windows (.exe) va ban portable (.zip).
 # (Viet khong dau vi PowerShell 5.1 doc sai tieng Viet trong file khong BOM)
 #
-# Chay:  powershell -ExecutionPolicy Bypass -File packaging\build-exe.ps1 [-Version 1.0.1]
+# Chay:  powershell -ExecutionPolicy Bypass -File packaging\build-exe.ps1 [-Version 1.0.3]
 # Can:   JDK 21 (co jpackage), Maven, Node.js, mang Internet.
 # Ra:    dist\VideoDownloader-Setup-<version>.exe, dist\VideoDownloader-<version>-portable.zip
-param([string]$Version = "1.0.0")
+param([string]$Version = "1.0.2")
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
