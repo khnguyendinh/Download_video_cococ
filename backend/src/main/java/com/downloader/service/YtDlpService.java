@@ -27,6 +27,10 @@ public class YtDlpService {
     @Value("${ytdlp.ffmpeg-path:}")
     private String ffmpegPath;
 
+    /** Dạng "node" (tìm trong PATH) hoặc "node:đường dẫn" */
+    @Value("${ytdlp.js-runtime:node}")
+    private String jsRuntime;
+
     /**
      * Lấy thông tin playlist (danh sách video) + tên playlist
      */
@@ -40,7 +44,7 @@ public class YtDlpService {
         command.add("--no-warnings");
         
         command.add("--js-runtimes");
-        command.add("node");
+        command.add(jsRuntime);
         
         command.add(playlistUrl);
 
@@ -61,7 +65,9 @@ public class YtDlpService {
                 if (line.isEmpty()) continue;
                 // parts: [0]=playlistTitle, [1]=id, [2]=title, [3]=duration, [4]=url
                 String[] parts = line.split("__SEP__", 5);
-                if (parts.length >= 3) {
+                if (parts.length < 3) {
+                    log.warn("yt-dlp: {}", line);
+                } else {
                     // Lấy tên playlist từ video đầu tiên
                     if (playlistTitle.isEmpty() && parts[0] != null && !parts[0].equals("NA")) {
                         playlistTitle = parts[0].trim();
@@ -134,7 +140,12 @@ public class YtDlpService {
             String line;
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
-                log.debug("yt-dlp: {}", line);
+                // Lỗi của yt-dlp phải vào file log để còn tra nguyên nhân
+                if (line.contains("ERROR") || line.contains("WARNING")) {
+                    log.warn("yt-dlp [{}]: {}", video.getTitle(), line);
+                } else {
+                    log.debug("yt-dlp: {}", line);
+                }
 
                 // Parse progress
                 Matcher progressMatcher = progressPattern.matcher(line);
@@ -240,7 +251,7 @@ public class YtDlpService {
         command.add("--no-continue");
 
         command.add("--js-runtimes");
-        command.add("node");
+        command.add(jsRuntime);
 
         command.add("--progress");
         command.add("--newline");

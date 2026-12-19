@@ -51,7 +51,7 @@ public class YouTubeAuthService {
             File credFile = new File(credentialsFile);
             if (!credFile.exists()) {
                 log.warn("[YouTube] credentials.json không tìm thấy tại: {}", credFile.getAbsolutePath());
-                log.warn("[YouTube] Hãy tạo OAuth2 credentials tại Google Cloud Console và đặt file vào thư mục backend/");
+                log.warn("[YouTube] Hãy tạo OAuth2 credentials tại Google Cloud Console và đặt file vào đúng đường dẫn trên, sau đó mở lại app");
                 return;
             }
             GoogleClientSecrets clientSecrets = GoogleClientSecrets.load(

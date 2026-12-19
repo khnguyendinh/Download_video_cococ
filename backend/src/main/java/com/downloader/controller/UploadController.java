@@ -6,6 +6,7 @@ import com.downloader.service.YouTubeUploadService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -41,6 +42,10 @@ public class UploadController {
     // Auth
     // ─────────────────────────────────────────────────────
 
+    /** Nơi chạy giao diện: ng serve (4200) khi dev, cùng cổng backend ở bản cài đặt */
+    @Value("${app.frontend-url:http://localhost:4200}")
+    private String frontendUrl;
+
     @GetMapping("/auth-status")
     public ResponseEntity<?> authStatus() {
         boolean hasCredentials = authService.isCredentialsAvailable();
@@ -68,7 +73,7 @@ public class UploadController {
     @GetMapping("/oauth2callback")
     public ResponseEntity<Void> oauth2Callback(@RequestParam(required = false) String code,
                                                @RequestParam(required = false) String error) {
-        String frontendBase = "http://localhost:4200/oauth-callback";
+        String frontendBase = frontendUrl + "/oauth-callback";
         if (error != null) {
             log.warn("[YouTube Auth] Người dùng từ chối quyền: {}", error);
             return redirect(frontendBase + "?success=false&error=" + encode("Bạn đã từ chối cấp quyền."));

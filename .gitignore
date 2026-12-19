@@ -36,3 +36,8 @@ tokens/
 
 # ===== Profile Chrome dùng để đăng nhập trang khoá học (chứa cookie đăng nhập) =====
 backend/browser-profile/
+
+# ===== Đóng gói bản cài đặt Windows =====
+packaging/.cache/
+packaging/build/
+dist/

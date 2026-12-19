@@ -100,7 +100,10 @@ npm run start
 
 ## 🖥️ Chạy trên máy khác
 
-Có 2 cách:
+Cách dễ nhất: dùng **bản cài đặt `.exe`**, máy đích không cần cài Java / Node / yt-dlp / ffmpeg / Docker.
+Cách cài, sử dụng, xem log và tự build file `.exe`: xem [HUONG_DAN_SU_DUNG.md](HUONG_DAN_SU_DUNG.md).
+
+Nếu muốn chạy từ source code thì có 2 cách:
 
 - **Cài trực tiếp trên Windows**: đủ tất cả chức năng. Nên dùng cách này.
 - **Chạy bằng Docker**: không phải cài Java/Node/yt-dlp/ffmpeg, nhưng **mất một số chức năng** (xem [Chạy bằng Docker](#-chạy-bằng-docker)).
