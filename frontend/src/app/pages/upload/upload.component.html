@@ -6,7 +6,7 @@
       <span class="logo-icon">☁</span>
       <div>
         <h1 class="page-title">YouTube Upload</h1>
-        <p class="page-sub">Upload video lên YouTube · Private · Gắn vào Playlist</p>
+        <p class="page-sub">Upload video lên YouTube · Không công khai · Không dành cho trẻ em · Gắn vào Playlist</p>
       </div>
     </div>
     <!-- Tab Navigation -->
@@ -53,8 +53,8 @@
 
       <!-- No credentials warning -->
       <nz-alert *ngIf="authStatus === 'no-credentials'" nzType="warning" nzShowIcon
-        nzMessage="Chưa có file credentials.json"
-        nzDescription="Vào Google Cloud Console → Tạo OAuth 2.0 Client ID (Desktop App) → Tải file credentials.json → Đặt vào thư mục backend/ và khởi động lại server."
+        nzMessage="Chưa có file đăng nhập Google (client_secret_....json)"
+        nzDescription="Vào Google Cloud Console → Tạo OAuth 2.0 Client ID (Desktop App) → Tải file JSON → Chuột phải icon app ở khay hệ thống, chọn Mở thư mục dữ liệu, chép file vào đó → Thoát rồi mở lại app."
         style="margin-bottom: 16px">
       </nz-alert>
 
@@ -102,14 +102,14 @@
       <!-- Playlist ID -->
       <div class="field-group">
         <label class="field-label">
-          🎵 Playlist ID
+          🎵 Playlist (danh sách phát)
           <span class="field-optional">(không bắt buộc)</span>
         </label>
         <input nz-input [(ngModel)]="playlistId"
-          placeholder="VD: PLXwMlDZ54-AGp1X0VXJjvB9bMIgPkxbA1"
+          placeholder="Dán link playlist hoặc ID, VD: https://www.youtube.com/playlist?list=PLxxxx"
           class="dark-input" nzSize="large" id="playlist-id-input" />
         <div class="field-hint">
-          Lấy từ URL playlist: youtube.com/playlist?list=<strong>PLxxxx</strong>
+          Playlist phải thuộc kênh bạn đang đăng nhập. Bỏ trống = chỉ upload, không thêm vào playlist
         </div>
       </div>
 
@@ -248,7 +248,8 @@
           <nz-tag class="badge badge-ok" *ngIf="completedCount > 0">✅ {{ completedCount }} xong</nz-tag>
           <nz-tag class="badge badge-error" *ngIf="errorCount > 0">❌ {{ errorCount }} lỗi</nz-tag>
           <nz-tag class="badge badge-checking" *ngIf="uploadState === 'running'">⏳ Đang upload...</nz-tag>
-          <nz-tag class="badge badge-ok" *ngIf="uploadState === 'done'">🎉 Hoàn tất</nz-tag>
+          <nz-tag class="badge badge-ok" *ngIf="uploadState === 'done' && !paused">🎉 Hoàn tất</nz-tag>
+          <nz-tag class="badge badge-error" *ngIf="paused">⏸ Đã dừng do lỗi</nz-tag>
         </div>
       </div>
 
@@ -298,6 +299,7 @@
 
             <!-- Error message -->
             <div class="error-msg" *ngIf="f.error">⚠ {{ f.error }}</div>
+            <div class="error-msg" *ngIf="f.playlistError">⚠ Đã upload, nhưng chưa thêm được vào playlist: {{ f.playlistError }}</div>
           </div>
 
           <div class="file-status-badge">
@@ -311,8 +313,15 @@
       </div>
 
       <!-- Done actions -->
+      <div class="field-group" *ngIf="paused">
+        <label class="field-label">Đổi playlist <span class="field-optional">(chỉ nhập nếu muốn đổi)</span></label>
+        <input nz-input [(ngModel)]="playlistId" class="dark-input" placeholder="Dán link playlist hoặc ID" />
+      </div>
       <div class="done-actions" *ngIf="uploadState === 'done'">
-        <button nz-button nzType="primary" nzDanger nzSize="large" (click)="retryFailed()" *ngIf="errorCount > 0" style="margin-right: 12px">
+        <button nz-button nzType="primary" nzSize="large" (click)="resume()" *ngIf="paused" style="margin-right: 12px">
+          ▶ Tiếp tục
+        </button>
+        <button nz-button nzType="primary" nzDanger nzSize="large" (click)="retryFailed()" *ngIf="errorCount > 0 && !paused" style="margin-right: 12px">
           🔄 Thử lại các video lỗi ({{ errorCount }})
         </button>
         <button nz-button nzType="default" nzSize="large" (click)="reset()" id="btn-upload-reset">
@@ -352,10 +361,21 @@
             </div>
 
             <div class="action-col" style="display: flex; gap: 8px;">
-              <button nz-button nzType="primary" nzSize="small"
+              <button nz-button nzType="primary" nzSize="small" *ngIf="canResume(job)"
+                nz-tooltip nzTooltipTitle="Thêm nốt vào playlist rồi upload các video còn lại, không up trùng"
+                (click)="$event.stopPropagation(); resumeHistoryJob(job)">
+                ▶ Tiếp tục
+              </button>
+              <button nz-button nzType="primary" nzSize="small" *ngIf="!canResume(job)"
                 nz-tooltip nzTooltipTitle="Tải lại thư mục này (bỏ qua file đã upload thành công)"
                 (click)="$event.stopPropagation(); retryHistoryJob(job)">
                 <span nz-icon nzType="sync"></span> Retry
+              </button>
+              <button nz-button nzSize="small" *ngIf="!canResume(job) && missingInPlaylist(job) > 0"
+                [nzLoading]="job.addingToPlaylist"
+                nz-tooltip nzTooltipTitle="Các video này đã lên YouTube, chỉ thêm vào playlist chứ không upload lại"
+                (click)="$event.stopPropagation(); retryPlaylist(job)">
+                ➕ Thêm vào playlist ({{ missingInPlaylist(job) }})
               </button>
               <button nz-button nzDanger nzSize="small" nzType="text"
                 (click)="$event.stopPropagation(); deleteHistoryJob(job.sessionId)">

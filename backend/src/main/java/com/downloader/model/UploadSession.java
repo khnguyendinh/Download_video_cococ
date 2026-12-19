@@ -21,7 +21,7 @@ public class UploadSession {
     private String currentFile;
     private double currentFileProgress; // 0 → 100
 
-    /** PENDING | RUNNING | DONE | FAILED */
+    /** PENDING | RUNNING | PAUSED (dừng do lỗi, chờ bấm Tiếp tục) | DONE | FAILED */
     private String status = "PENDING";
 
     private List<UploadResult> results = new ArrayList<>();
@@ -49,5 +49,7 @@ public class UploadSession {
         /** SUCCESS | FAILED */
         private String status;
         private String error;
+        /** Video đã lên YouTube nhưng chưa thêm được vào playlist: lý do. Null = không có vấn đề */
+        private String playlistError;
     }
 }

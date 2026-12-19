@@ -11,6 +11,7 @@ export interface UploadFileState {
   progress: number;
   videoId?: string;
   error?: string;
+  playlistError?: string;
 }
 
 export interface SelectableVideo extends VideoFileInfo {
@@ -49,6 +50,8 @@ export class UploadComponent implements OnInit, OnDestroy {
   fileStates: UploadFileState[] = [];
   overallStatus = '';
   sessionId = '';
+  /** Danh sách đã tự dừng vì lỗi, chờ bấm Tiếp tục */
+  paused = false;
 
   // History
   historySessions: any[] = [];
@@ -263,6 +266,30 @@ export class UploadComponent implements OnInit, OnDestroy {
     this.message.info('Đã tải lại thư mục. Các file thành công đã tự động bị bỏ qua!');
   }
 
+  /** Số video đã lên YouTube nhưng chưa vào playlist (bản cũ ghi là FAILED) */
+  missingInPlaylist(job: any): number {
+    return (job.results || []).filter((r: any) =>
+      r.videoId && r.videoId !== 'EXISTING' && (r.playlistError || r.status === 'FAILED')).length;
+  }
+
+  retryPlaylist(job: any): void {
+    job.addingToPlaylist = true;
+    this.api.retryUploadPlaylist(job.sessionId, this.playlistId).subscribe({
+      next: (res) => {
+        if (res.remaining > 0) {
+          this.message.error(`Còn ${res.remaining} video chưa thêm được vào playlist. Bấm vào phiên để xem lý do.`);
+        } else {
+          this.message.success('Đã thêm đủ video vào playlist');
+        }
+        this.loadHistory();
+      },
+      error: (err) => {
+        job.addingToPlaylist = false;
+        this.message.error(err?.error?.message || 'Lỗi kết nối server');
+      }
+    });
+  }
+
   deleteHistoryJob(sessionId: string): void {
     this.api.deleteUploadHistory(sessionId).subscribe({
       next: () => {
@@ -336,8 +363,8 @@ export class UploadComponent implements OnInit, OnDestroy {
     });
   }
 
-  private connectSse(sessionId: string): void {
-    const url = `${environment.apiUrl}/api/upload/progress/${sessionId}`;
+  private connectSse(sessionId: string, playlistId = ''): void {
+    const url = `${environment.apiUrl}/api/upload/progress/${sessionId}?playlistId=${encodeURIComponent(playlistId)}`;
     this.eventSource = new EventSource(url);
 
     const handler = (eventName: string) => (e: MessageEvent) => {
@@ -347,12 +374,17 @@ export class UploadComponent implements OnInit, OnDestroy {
       } catch { /* ignore */ }
     };
 
-    ['STATUS', 'FILE_START', 'FILE_PROGRESS', 'FILE_DONE', 'FILE_ERROR', 'ALL_DONE', 'ERROR']
+    ['STATUS', 'FILE_START', 'FILE_PROGRESS', 'FILE_DONE', 'FILE_ERROR', 'PAUSED', 'ALL_DONE', 'ERROR']
       .forEach(ev => this.eventSource!.addEventListener(ev, handler(ev) as EventListenerOrEventListenerObject));
 
     this.eventSource.onerror = () => {
+      // Đóng hẳn, không để trình duyệt tự nối lại rồi âm thầm upload tiếp khi app được mở lại
+      this.eventSource?.close();
       if (this.uploadState !== 'done') {
-        this.message.error('Mất kết nối SSE');
+        this.uploadState = 'done';
+        this.paused = true;
+        this.overallStatus = 'Mất kết nối tới app (app đã tắt?). Mở lại app rồi bấm Tiếp tục, video đã up sẽ không bị up lại.';
+        this.message.error('Mất kết nối tới app');
       }
     };
   }
@@ -377,13 +409,15 @@ export class UploadComponent implements OnInit, OnDestroy {
         const fs = this.fileStates.find(f => f.filePath === r.filePath);
         if (fs) {
           fs.videoId = r.videoId;
+          fs.playlistError = r.playlistError;
           if (r.status === 'SUCCESS') fs.status = 'DONE';
           if (r.status === 'FAILED') { fs.status = 'ERROR'; fs.error = r.error; }
         }
       });
     }
 
-    if (eventName === 'ALL_DONE' || eventName === 'ERROR') {
+    if (eventName === 'PAUSED') this.paused = true;
+    if (eventName === 'ALL_DONE' || eventName === 'ERROR' || eventName === 'PAUSED') {
       this.uploadState = 'done';
       this.eventSource?.close();
     }
@@ -422,7 +456,40 @@ export class UploadComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Còn file chưa upload trong phiên đã dừng */
+  canResume(job: any): boolean {
+    return job.status === 'PAUSED' || job.status === 'FAILED';
+  }
+
+  resumeHistoryJob(job: any): void {
+    this.fileStates = (job.filePaths || []).map((path: string) => {
+      const r = (job.results || []).find((x: any) => x.filePath === path && x.videoId);
+      return {
+        filePath: path,
+        fileName: path.split(/[\\/]/).pop() || path,
+        status: r ? 'DONE' as const : 'PENDING' as const,
+        progress: r ? 100 : 0,
+        videoId: r?.videoId,
+      };
+    });
+    this.sessionId = job.sessionId;
+    this.resume();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /** Chạy tiếp phiên đã dừng: thêm nốt vào playlist rồi upload các file còn lại */
+  resume(): void {
+    this.fileStates.filter(f => !f.videoId).forEach(f => { f.status = 'PENDING'; f.progress = 0; f.error = undefined; });
+    this.paused = false;
+    this.uploadState = 'running';
+    this.overallStatus = 'Đang chạy tiếp...';
+    this.eventSource?.close();
+    this.connectSse(this.sessionId, this.playlistId);
+  }
+
   reset(): void {
+    this.paused = false;
+    this.loadHistory();
     this.uploadState = 'idle';
     this.fileStates = [];
     this.sessionId = '';

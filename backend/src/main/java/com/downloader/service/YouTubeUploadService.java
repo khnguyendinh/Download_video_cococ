@@ -3,6 +3,7 @@ package com.downloader.service;
 import com.downloader.model.UploadSession;
 import com.downloader.model.UploadSession.UploadResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.googleapis.media.MediaHttpUploader;
 import com.google.api.client.http.InputStreamContent;
 import com.google.api.services.youtube.YouTube;
@@ -16,11 +17,13 @@ import java.io.*;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Xử lý upload video lên YouTube:
  * - Upload tuần tự từng file
- * - Set privacy = private
+ * - Chế độ không công khai (unlisted), khai báo không dành cho trẻ em
  * - Thêm vào playlist chỉ định
  * - Phát SSE progress real-time
  */
@@ -36,9 +39,15 @@ public class YouTubeUploadService {
     private Map<String, UploadSession> sessions = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
+    /** Phiên đang chạy — trình duyệt tự nối lại SSE thì không được khởi động upload lần hai */
+    private final Set<String> running = ConcurrentHashMap.newKeySet();
+
     @jakarta.annotation.PostConstruct
     public void init() {
         this.sessions = new ConcurrentHashMap<>(uploadPersistenceService.loadAll());
+        // App bị tắt giữa chừng → để người dùng bấm "Tiếp tục"
+        sessions.values().stream().filter(x -> "RUNNING".equals(x.getStatus()))
+                .forEach(x -> x.setStatus("PAUSED"));
     }
 
     // ─────────────────────────────────────────────────────
@@ -49,7 +58,7 @@ public class YouTubeUploadService {
     public UploadSession createSession(String playlistId, List<String> filePaths) {
         UploadSession session = new UploadSession();
         session.setSessionId(UUID.randomUUID().toString());
-        session.setPlaylistId(playlistId == null ? "" : playlistId.trim());
+        session.setPlaylistId(extractPlaylistId(playlistId));
         session.setFilePaths(filePaths);
         session.setTotalFiles(filePaths.size());
         session.setStatus("PENDING");
@@ -71,7 +80,7 @@ public class YouTubeUploadService {
      * Đăng ký SSE emitter và BẮT ĐẦU upload ngay.
      * Frontend gọi SSE endpoint → upload tự động khởi động.
      */
-    public SseEmitter registerEmitterAndStart(String sessionId) {
+    public SseEmitter registerEmitterAndStart(String sessionId, String playlistId) {
         UploadSession session = sessions.get(sessionId);
         if (session == null) {
             SseEmitter emitter = new SseEmitter(30_000L);
@@ -86,8 +95,13 @@ public class YouTubeUploadService {
         emitter.onTimeout(emitter::complete);
         emitter.onError(e -> log.warn("[Upload] SSE lỗi session {}: {}", sessionId, e.getMessage()));
 
-        // Kick off upload in background
-        executor.submit(() -> runUpload(session));
+        if ("DONE".equals(session.getStatus())) {
+            sendEvent(session, "ALL_DONE", null);
+            emitter.complete();
+        } else if (running.add(sessionId)) {
+            if (playlistId != null && !playlistId.isBlank()) session.setPlaylistId(extractPlaylistId(playlistId));
+            executor.submit(() -> runUpload(session));
+        }
 
         return emitter;
     }
@@ -108,17 +122,32 @@ public class YouTubeUploadService {
         try {
             YouTube youtube = authService.getYouTubeClient();
 
-            // Lấy danh sách title đã có trong playlist để tránh trùng lặp
+            // Chạy tiếp phiên dở: bỏ kết quả lỗi của file chưa lên YouTube để upload lại
+            session.getResults().removeIf(r -> "FAILED".equals(r.getStatus()) && r.getVideoId() == null);
+            session.setFailedFiles((int) session.getResults().stream().filter(r -> "FAILED".equals(r.getStatus())).count());
+
+            // Kiểm tra playlist trước: nếu không dùng được thì dừng luôn, chưa upload video nào
             Set<String> existingTitles = new HashSet<>();
             if (!session.getPlaylistId().isBlank()) {
                 sendEvent(session, "INFO", "Đang kiểm tra danh sách video đã có trong playlist...");
-                existingTitles = getPlaylistVideoTitles(youtube, session.getPlaylistId());
+                try {
+                    existingTitles = getPlaylistVideoTitles(youtube, session.getPlaylistId());
+                } catch (Exception e) {
+                    log.error("[Upload] Không đọc được playlist {}", session.getPlaylistId(), e);
+                    pause(session, "Không dùng được playlist: " + friendlyError(e));
+                    return;
+                }
+                String reason = addMissingToPlaylist(youtube, session);
+                if (reason != null) {
+                    pause(session, "Chưa thêm được vào playlist: " + reason);
+                    return;
+                }
                 sendEvent(session, "INFO", "Tìm thấy " + existingTitles.size() + " video trong playlist.");
             }
 
             for (String rawPath : session.getFilePaths()) {
                 String filePath = rawPath.trim();
-                if (filePath.isEmpty()) continue;
+                if (filePath.isEmpty() || alreadyUploaded(session, filePath)) continue;
 
                 File file = new File(filePath);
                 session.setCurrentFile(file.getName());
@@ -132,6 +161,7 @@ public class YouTubeUploadService {
                     title = title.substring(0, 95).trim();
                 }
 
+                String stopReason = null;
                 UploadResult result = new UploadResult();
                 result.setFilePath(filePath);
                 result.setFileName(file.getName());
@@ -157,9 +187,11 @@ public class YouTubeUploadService {
                     result.setStatus("SUCCESS");
 
                     if (!session.getPlaylistId().isBlank()) {
-                        addToPlaylist(youtube, videoId, session.getPlaylistId());
-                        log.info("[Upload] Đã thêm video {} vào playlist {}", videoId, session.getPlaylistId());
+                        tryAddToPlaylist(youtube, result, session);
                         existingTitles.add(title.trim()); // Thêm vào cache để tránh upload đúp trong cùng 1 session
+                        if (result.getPlaylistError() != null) {
+                            stopReason = "Chưa thêm được vào playlist: " + result.getPlaylistError();
+                        }
                     }
 
                     session.setCompletedFiles(session.getCompletedFiles() + 1);
@@ -168,13 +200,20 @@ public class YouTubeUploadService {
                 } catch (Exception e) {
                     log.error("[Upload] Lỗi upload file {}", filePath, e);
                     result.setStatus("FAILED");
-                    result.setError(e.getMessage());
+                    result.setError(friendlyError(e));
+                    // Hết hạn mức / kênh đạt giới hạn thì các file sau chắc chắn cũng lỗi
+                    if (STOP_REASONS.contains(errorReason(e))) stopReason = result.getError();
                     session.setFailedFiles(session.getFailedFiles() + 1);
-                    sendEvent(session, "FILE_ERROR", "Lỗi: " + file.getName() + " — " + e.getMessage());
+                    sendEvent(session, "FILE_ERROR", "Lỗi: " + file.getName() + " — " + result.getError());
                 }
 
                 session.getResults().add(result);
                 uploadPersistenceService.saveAll(sessions);
+
+                if (stopReason != null) {
+                    pause(session, stopReason);
+                    return;
+                }
             }
 
             session.setStatus("DONE");
@@ -190,6 +229,7 @@ public class YouTubeUploadService {
             uploadPersistenceService.saveAll(sessions);
             sendEvent(session, "ERROR", "Lỗi: " + e.getMessage());
         } finally {
+            running.remove(session.getSessionId());
             if (session.getEmitter() != null) {
                 try { session.getEmitter().complete(); } catch (Exception ignored) {}
             }
@@ -266,8 +306,25 @@ public class YouTubeUploadService {
      * Trả về Map: fileName → {status, videoId, error, uploadedAt}
      */
     public java.util.Map<String, java.util.Map<String, Object>> readUploadStatus(String folderPath) {
+        java.util.Map<String, java.util.Map<String, Object>> map = readStatusFile(folderPath);
+        // Phiên bị ngắt giữa chừng chưa kịp ghi upload_status.json → lấy từ lịch sử để không upload trùng
+        File folder = new File(folderPath);
+        for (UploadSession s : sessions.values()) {
+            for (UploadResult r : s.getResults()) {
+                if (r.getVideoId() == null || !folder.equals(new File(r.getFilePath()).getParentFile())) continue;
+                java.util.Map<String, Object> entry = new java.util.HashMap<>();
+                entry.put("status", "SUCCESS");
+                entry.put("videoId", r.getVideoId());
+                entry.put("uploadedAt", String.valueOf(s.getStartedAt()));
+                map.put(r.getFileName(), entry);
+            }
+        }
+        return map;
+    }
+
+    private java.util.Map<String, java.util.Map<String, Object>> readStatusFile(String folderPath) {
         File statusFile = new File(folderPath, "upload_status.json");
-        if (!statusFile.exists()) return java.util.Collections.emptyMap();
+        if (!statusFile.exists()) return new java.util.HashMap<>();
         try {
             java.util.Map<String, Object> statusMap = objectMapper.readValue(statusFile,
                 new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {});
@@ -278,51 +335,161 @@ public class YouTubeUploadService {
 
             java.util.Map<String, java.util.Map<String, Object>> map = new java.util.LinkedHashMap<>();
             for (java.util.Map<String, Object> r : results) {
+                // Có videoId tức là đã lên YouTube: coi là thành công để không upload trùng
+                if ("FAILED".equals(r.get("status")) && r.get("videoId") != null) {
+                    r.put("status", "SUCCESS");
+                }
                 map.put((String) r.get("fileName"), r);
             }
             return map;
         } catch (Exception e) {
             log.warn("[Upload] Không đọc được upload_status.json: {}", e.getMessage());
-            return java.util.Collections.emptyMap();
+            return new java.util.HashMap<>();
         }
     }
 
-    private Set<String> getPlaylistVideoTitles(YouTube youtube, String playlistId) {
+    private Set<String> getPlaylistVideoTitles(YouTube youtube, String playlistId) throws IOException {
         Set<String> titles = new HashSet<>();
         if (playlistId == null || playlistId.isBlank()) return titles;
-        try {
-            String nextPageToken = null;
-            do {
-                PlaylistItemListResponse response = youtube.playlistItems()
-                        .list(Collections.singletonList("snippet"))
-                        .setPlaylistId(playlistId)
-                        .setMaxResults(50L)
-                        .setPageToken(nextPageToken)
-                        .execute();
-                
-                for (PlaylistItem item : response.getItems()) {
-                    titles.add(item.getSnippet().getTitle().trim());
-                }
-                nextPageToken = response.getNextPageToken();
-            } while (nextPageToken != null);
-        } catch (Exception e) {
-            log.warn("[Upload] Lỗi khi lấy danh sách video từ playlist {}: {}", playlistId, e.getMessage());
-        }
+        String nextPageToken = null;
+        do {
+            PlaylistItemListResponse response = youtube.playlistItems()
+                    .list(Collections.singletonList("snippet"))
+                    .setPlaylistId(playlistId)
+                    .setMaxResults(50L)
+                    .setPageToken(nextPageToken)
+                    .execute();
+            for (PlaylistItem item : response.getItems()) {
+                titles.add(item.getSnippet().getTitle().trim());
+            }
+            nextPageToken = response.getNextPageToken();
+        } while (nextPageToken != null);
         return titles;
     }
 
-    private String uploadFile(YouTube youtube, File file, UploadSession session, String title) throws Exception {
-        // Metadata
-        Video video = new Video();
+    private static final Set<String> STOP_REASONS = Set.of("quotaExceeded", "uploadLimitExceeded");
 
+    /** Dừng danh sách, giữ nguyên tiến độ để bấm "Tiếp tục" sau khi xử lý lỗi */
+    private void pause(UploadSession session, String reason) {
+        session.setStatus("PAUSED");
+        session.setFinishedAt(LocalDateTime.now());
+        saveUploadStatus(session);
+        log.warn("[Upload] Tạm dừng phiên {}: {}", session.getSessionId(), reason);
+        sendEvent(session, "PAUSED", "Đã dừng. " + reason);
+        uploadPersistenceService.saveAll(sessions);
+    }
+
+    static boolean alreadyUploaded(UploadSession session, String filePath) {
+        return session.getResults().stream()
+                .anyMatch(r -> r.getVideoId() != null && filePath.equals(r.getFilePath()));
+    }
+
+    /** Video đã lên YouTube rồi thì lỗi playlist không được tính là lỗi upload, nếu không thử lại sẽ up trùng */
+    private void tryAddToPlaylist(YouTube youtube, UploadResult result, UploadSession session) {
+        try {
+            addToPlaylist(youtube, result.getVideoId(), session.getPlaylistId());
+            result.setPlaylistError(null);
+            log.info("[Upload] Đã thêm video {} vào playlist {}", result.getVideoId(), session.getPlaylistId());
+        } catch (Exception e) {
+            log.error("[Upload] Video {} đã upload nhưng chưa thêm được vào playlist {}",
+                    result.getVideoId(), session.getPlaylistId(), e);
+            result.setPlaylistError(friendlyError(e));
+            session.addLog("Đã upload nhưng chưa thêm được vào playlist: " + result.getFileName()
+                    + " — " + result.getPlaylistError());
+        }
+    }
+
+    /** Có videoId thật mà chưa vào playlist; bản cũ ghi trường hợp này là FAILED */
+    static boolean missingInPlaylist(UploadResult r) {
+        return r.getVideoId() != null && !"EXISTING".equals(r.getVideoId())
+                && (r.getPlaylistError() != null || "FAILED".equals(r.getStatus()));
+    }
+
+    /**
+     * Thêm vào playlist những video đã upload nhưng chưa thêm được, không upload lại.
+     * @return số video vẫn còn thiếu
+     */
+    public long retryPlaylist(String sessionId, String playlistId) throws Exception {
+        UploadSession session = sessions.get(sessionId);
+        if (session == null) throw new IllegalArgumentException("Không tìm thấy phiên upload");
+        String target = extractPlaylistId(playlistId == null || playlistId.isBlank() ? session.getPlaylistId() : playlistId);
+        if (target.isBlank()) throw new IllegalArgumentException("Chưa có playlist");
+        if (!running.add(sessionId)) throw new IllegalStateException("Phiên này đang chạy, hãy chờ xong rồi thử lại");
+        try {
+            session.setPlaylistId(target);
+            addMissingToPlaylist(authService.getYouTubeClient(), session);
+            return session.getResults().stream().filter(YouTubeUploadService::missingInPlaylist).count();
+        } finally {
+            running.remove(sessionId);
+        }
+    }
+
+    /** @return lý do lỗi nếu chưa thêm được hết, null nếu đã đủ */
+    private String addMissingToPlaylist(YouTube youtube, UploadSession session) {
+        // Phiên của bản cũ lưu nguyên link Studio thay vì ID
+        session.setPlaylistId(extractPlaylistId(session.getPlaylistId()));
+        for (UploadResult r : session.getResults()) {
+            if (!missingInPlaylist(r)) continue;
+            if ("FAILED".equals(r.getStatus())) {
+                r.setStatus("SUCCESS");
+                r.setError(null);
+                r.setPlaylistError("Chưa thêm vào playlist");
+                session.setFailedFiles(Math.max(0, session.getFailedFiles() - 1));
+                session.setCompletedFiles(session.getCompletedFiles() + 1);
+            }
+            tryAddToPlaylist(youtube, r, session);
+            uploadPersistenceService.saveAll(sessions);
+            // Một video lỗi thì các video sau cũng lỗi → dừng, lần sau thử lại
+            if (r.getPlaylistError() != null) return r.getPlaylistError();
+        }
+        return null;
+    }
+
+    private static String errorReason(Exception e) {
+        if (e instanceof GoogleJsonResponseException g && g.getDetails() != null
+                && g.getDetails().getErrors() != null && !g.getDetails().getErrors().isEmpty()) {
+            return Objects.toString(g.getDetails().getErrors().get(0).getReason(), "");
+        }
+        return "";
+    }
+
+    static String friendlyError(Exception e) {
+        String reason = errorReason(e);
+        return switch (reason) {
+            case "" -> e.getMessage();
+            case "quotaExceeded" -> "Hết hạn mức YouTube API của project Google hôm nay (quotaExceeded)";
+            case "uploadLimitExceeded" -> "Kênh đã đạt giới hạn số video được đăng, chờ 24 giờ (uploadLimitExceeded)";
+            case "playlistNotFound" -> "Không tìm thấy playlist, kiểm tra lại link (playlistNotFound)";
+            case "playlistItemsNotAccessible", "forbidden" ->
+                    "Không có quyền, kiểm tra playlist có thuộc kênh đang đăng nhập không (" + reason + ")";
+            default -> ((GoogleJsonResponseException) e).getDetails().getMessage() + " (" + reason + ")";
+        };
+    }
+
+    /** Nhận ID, link youtube.com/playlist?list=ID và link studio.youtube.com/playlist/ID/videos */
+    static String extractPlaylistId(String input) {
+        if (input == null) return "";
+        Matcher m = Pattern.compile("(?:[?&]list=|/playlist/)([\\w-]+)").matcher(input);
+        return m.find() ? m.group(1) : input.trim();
+    }
+
+    static Video buildMetadata(String title) {
         VideoStatus status = new VideoStatus();
         status.setPrivacyStatus("unlisted"); // Không công khai
-        video.setStatus(status);
+        status.setSelfDeclaredMadeForKids(false); // "Không, nội dung này không dành cho trẻ em"
 
         VideoSnippet snippet = new VideoSnippet();
         snippet.setTitle(title);
         snippet.setDescription("Uploaded by YouTube Playlist Uploader");
+
+        Video video = new Video();
+        video.setStatus(status);
         video.setSnippet(snippet);
+        return video;
+    }
+
+    private String uploadFile(YouTube youtube, File file, UploadSession session, String title) throws Exception {
+        Video video = buildMetadata(title);
 
         // Media content
         InputStreamContent mediaContent = new InputStreamContent("video/*", new BufferedInputStream(new FileInputStream(file)));

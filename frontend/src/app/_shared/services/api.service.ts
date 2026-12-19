@@ -119,6 +119,10 @@ export class ApiService {
     return this.http.get<any[]>(`${this.baseUrl}/api/upload/history`);
   }
 
+  retryUploadPlaylist(sessionId: string, playlistId: string): Observable<{ remaining: number }> {
+    return this.http.post<{ remaining: number }>(`${this.baseUrl}/api/upload/history/${sessionId}/retry-playlist`, { playlistId });
+  }
+
   deleteUploadHistory(sessionId: string): Observable<any> {
     return this.http.delete<any>(`${this.baseUrl}/api/upload/history/${sessionId}`);
   }

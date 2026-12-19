@@ -99,6 +99,17 @@ public class UploadController {
         return ResponseEntity.ok(uploadService.getSessions());
     }
 
+    /** Thêm lại vào playlist các video đã upload nhưng chưa thêm được (không upload lại) */
+    @PostMapping("/history/{sessionId}/retry-playlist")
+    public ResponseEntity<?> retryPlaylist(@PathVariable String sessionId, @RequestBody Map<String, String> body) {
+        try {
+            return ResponseEntity.ok(Map.of("remaining", uploadService.retryPlaylist(sessionId, body.get("playlistId"))));
+        } catch (Exception e) {
+            log.error("[Upload] Lỗi thêm lại vào playlist", e);
+            return ResponseEntity.badRequest().body(Map.of("message", String.valueOf(e.getMessage())));
+        }
+    }
+
     @DeleteMapping("/history/{sessionId}")
     public ResponseEntity<?> deleteHistory(@PathVariable String sessionId) {
         uploadService.removeSession(sessionId);
@@ -140,9 +151,10 @@ public class UploadController {
      * SSE stream — kết nối xong là upload bắt đầu ngay.
      */
     @GetMapping(value = "/progress/{sessionId}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter progress(@PathVariable String sessionId) {
+    public SseEmitter progress(@PathVariable String sessionId,
+                               @RequestParam(required = false) String playlistId) {
         log.info("[Upload] SSE kết nối cho session: {}", sessionId);
-        return uploadService.registerEmitterAndStart(sessionId);
+        return uploadService.registerEmitterAndStart(sessionId, playlistId);
     }
 
     @GetMapping("/session/{sessionId}")
