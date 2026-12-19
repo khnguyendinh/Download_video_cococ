@@ -1,0 +1,30 @@
+.join-order {
+  min-width: 26px;
+  text-align: center;
+  font-weight: 700;
+  color: #a78bfa;
+}
+
+.time-chip {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(124, 58, 237, 0.18);
+  color: #c4b5fd;
+  font-size: 11px;
+  &.none { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+}
+
+.field-hint.warn { color: #fbbf24; margin: 10px 0; }
+
+.join-options {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.reencode-check { color: #e2e8f0; }
+
+.out-path { margin-bottom: 12px; word-break: break-all; }

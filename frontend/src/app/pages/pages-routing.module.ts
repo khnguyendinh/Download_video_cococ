@@ -6,6 +6,7 @@ import { OAuthCallbackComponent } from './oauth-callback/oauth-callback.componen
 import { ConvertComponent } from './convert/convert.component';
 import { SiteDownloadComponent } from './site-download/site-download.component';
 import { DocDownloadComponent } from './doc-download/doc-download.component';
+import { JoinComponent } from './join/join.component';
 
 const routes: Routes = [
   { path: '',             component: DownloaderComponent },
@@ -13,6 +14,7 @@ const routes: Routes = [
   { path: 'docs',        component: DocDownloadComponent },
   { path: 'upload',      component: UploadComponent },
   { path: 'convert',     component: ConvertComponent },
+  { path: 'join',        component: JoinComponent },
   { path: 'oauth-callback', component: OAuthCallbackComponent },
 ];
 

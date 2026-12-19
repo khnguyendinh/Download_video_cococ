@@ -26,10 +26,11 @@ import { OAuthCallbackComponent } from './oauth-callback/oauth-callback.componen
 import { ConvertComponent } from './convert/convert.component';
 import { SiteDownloadComponent } from './site-download/site-download.component';
 import { DocDownloadComponent } from './doc-download/doc-download.component';
+import { JoinComponent } from './join/join.component';
 import { PagesRoutingModule } from './pages-routing.module';
 
 @NgModule({
-  declarations: [DownloaderComponent, UploadComponent, OAuthCallbackComponent, ConvertComponent, SiteDownloadComponent, DocDownloadComponent],
+  declarations: [DownloaderComponent, UploadComponent, OAuthCallbackComponent, ConvertComponent, SiteDownloadComponent, DocDownloadComponent, JoinComponent],
   imports: [
     CommonModule,
     ReactiveFormsModule,

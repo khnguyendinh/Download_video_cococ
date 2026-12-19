@@ -1,0 +1,156 @@
+<div class="upload-page">
+
+  <!-- HEADER + NAV TABS -->
+  <div class="page-header">
+    <div class="logo-wrap">
+      <span class="logo-icon">🧩</span>
+      <div>
+        <h1 class="page-title">Ghép video</h1>
+        <p class="page-sub">Ghép nhiều video thành 1 video tổng bằng ffmpeg · Tự sắp xếp theo thời gian trong tên file</p>
+      </div>
+    </div>
+    <div class="page-tabs">
+      <a class="tab-item" routerLink="/">
+        <span class="tab-icon">⬇</span> Tải xuống
+      </a>
+      <a class="tab-item" routerLink="/course">
+        <span class="tab-icon">🎓</span> Khoá học
+      </a>
+      <a class="tab-item" routerLink="/docs">
+        <span class="tab-icon">📄</span> Tài liệu
+      </a>
+      <a class="tab-item" routerLink="/upload">
+        <span class="tab-icon">☁</span> YouTube Upload
+      </a>
+      <a class="tab-item" routerLink="/convert">
+        <span class="tab-icon">🎞</span> Convert MP4
+      </a>
+      <a class="tab-item tab-active-force" routerLink="/join">
+        <span class="tab-icon">🧩</span> Ghép video
+      </a>
+    </div>
+  </div>
+
+  <div class="page-content">
+
+    <!-- ====== CHỌN FILE ====== -->
+    <nz-card class="glass-card" *ngIf="state === 'idle'">
+      <div class="card-header-row">
+        <span class="card-icon">⚙</span>
+        <span class="card-label">Chọn video</span>
+      </div>
+
+      <div class="action-row">
+        <button nz-button nzType="primary" nzSize="large" class="btn-scan" (click)="pickVideos()" id="btn-pick-video">
+          ➕ Thêm video
+        </button>
+        <button nz-button nzSize="large" class="btn-recheck" *ngIf="files.length > 1" (click)="sortByTime()"
+          title="Sắp xếp lại theo thời gian trong tên file">
+          🕒 Sắp xếp theo thời gian
+        </button>
+        <button nz-button nzSize="large" class="btn-recheck" *ngIf="files.length" (click)="clear()">
+          🗑 Bỏ chọn tất cả
+        </button>
+        <nz-tag class="tag-count" *ngIf="files.length">{{ files.length }} video</nz-tag>
+      </div>
+
+      <div class="field-hint warn" *ngIf="noTimeCount > 0">
+        ⚠ {{ noTimeCount }} file không đọc được thời gian trong tên → xếp cuối theo tên. Có thể dùng nút ↑ ↓ để chỉnh tay.
+      </div>
+
+      <div class="video-rows" *ngIf="files.length">
+        <div class="video-row" *ngFor="let f of files; let i = index; let first = first; let last = last">
+          <div class="join-order">{{ i + 1 }}</div>
+          <div class="video-ext">{{ ext(f.path) }}</div>
+          <div class="video-meta">
+            <div class="video-name">{{ f.name }}</div>
+            <div class="video-path">
+              <span class="time-chip" *ngIf="f.timeLabel">🕒 {{ f.timeLabel }}</span>
+              <span class="time-chip none" *ngIf="!f.timeLabel">không có thời gian</span>
+              {{ folderOf(f.path) }}
+            </div>
+          </div>
+          <button nz-button nzSize="small" [disabled]="first" (click)="move(i, -1)" title="Lên trên">↑</button>
+          <button nz-button nzSize="small" [disabled]="last" (click)="move(i, 1)" title="Xuống dưới">↓</button>
+          <button nz-button nzSize="small" nzDanger (click)="remove(i)" title="Bỏ file này">✕</button>
+        </div>
+      </div>
+      <div class="field-hint" *ngIf="!files.length">
+        Chọn được nhiều video, nhiều thư mục. Video tổng được lưu cùng thư mục với video đầu tiên trong danh sách.
+      </div>
+
+      <div class="join-options" *ngIf="files.length">
+        <div class="field-group">
+          <label class="field-label">📝 Tên file video tổng <span class="field-optional">(bỏ trống = video_tong_&lt;ngày giờ&gt;)</span></label>
+          <input nz-input nzSize="large" [(ngModel)]="outputName" placeholder="video_tong_..." />
+        </div>
+        <label nz-checkbox [(ngModel)]="reencode" class="reencode-check">
+          Encode lại <span class="field-optional">— chậm hơn, dùng khi các video khác codec / độ phân giải / fps
+          (mặc định ghép thẳng không encode, rất nhanh, giữ nguyên chất lượng)</span>
+        </label>
+      </div>
+
+      <div class="action-row" style="margin-top: 24px">
+        <button nz-button nzType="primary" nzSize="large" class="btn-upload"
+          id="btn-start-join" [disabled]="!canStart" [nzLoading]="starting" (click)="start()">
+          🧩 Ghép {{ files.length ? files.length + ' video' : '' }} thành 1
+        </button>
+        <span class="action-hint" *ngIf="files.length < 2">Cần ít nhất 2 video</span>
+      </div>
+    </nz-card>
+
+    <!-- ====== TIẾN TRÌNH ====== -->
+    <nz-card class="glass-card" *ngIf="state !== 'idle' && job">
+      <div class="card-header-row">
+        <span class="card-icon">🧩</span>
+        <span class="card-label">Ghép {{ job.inputs.length }} video {{ job.mode === 'COPY' ? '(không encode lại)' : '(encode lại)' }}</span>
+        <div class="ml-auto queue-stats">
+          <nz-tag class="badge badge-checking" *ngIf="job.status === 'RUNNING'">⏳ Đang chạy...</nz-tag>
+          <nz-tag class="badge badge-ok" *ngIf="job.status === 'DONE'">🎉 Hoàn tất</nz-tag>
+          <nz-tag class="badge badge-error" *ngIf="job.status === 'ERROR'">❌ Lỗi</nz-tag>
+          <nz-tag class="badge badge-warn" *ngIf="job.status === 'CANCELLED'">⛔ Đã huỷ</nz-tag>
+        </div>
+      </div>
+
+      <div class="overall-status">
+        <span class="status-dot" [class.pulse]="state === 'running'"></span>
+        {{ job.phase }} · {{ job.progress | number:'1.0-1' }}%
+        <span class="dur" *ngIf="job.totalDurationSec">· tổng thời lượng {{ formatDuration(job.totalDurationSec) }}</span>
+      </div>
+      <nz-progress
+        [nzPercent]="Math.floor(job.progress)"
+        [nzStatus]="job.status === 'RUNNING' ? 'active' : (job.status === 'DONE' ? 'success' : 'exception')"
+        [nzStrokeColor]="{'0%':'#7c3aed','100%':'#3b82f6'}"
+        style="margin-bottom: 12px">
+      </nz-progress>
+
+      <div class="file-path out-path">→ {{ job.outputPath }}</div>
+      <div class="field-hint warn" *ngIf="job.autoReencodeReason">
+        ℹ Đã tự chuyển sang encode lại vì {{ job.autoReencodeReason }}
+      </div>
+      <div class="error-msg" *ngIf="job.error">⚠ {{ job.error }}</div>
+
+      <div class="file-queue">
+        <div class="file-item status-done" *ngFor="let f of job.inputs; let i = index">
+          <div class="file-num">{{ i + 1 }}</div>
+          <div class="file-info">
+            <div class="file-name">{{ f.name }} <span class="dur" *ngIf="f.durationSec">· {{ formatDuration(f.durationSec) }}</span></div>
+            <div class="file-path">{{ f.path }}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="done-actions">
+        <button nz-button nzDanger nzSize="large" *ngIf="state === 'running'" (click)="cancel()" id="btn-cancel-join">
+          ⛔ Huỷ
+        </button>
+        <button nz-button nzSize="large" *ngIf="state === 'done' && job.status !== 'DONE'" (click)="back()">
+          ↩ Quay lại danh sách
+        </button>
+        <button nz-button nzType="primary" nzSize="large" *ngIf="state === 'done'" (click)="reset()" id="btn-join-more">
+          🔄 Ghép video khác
+        </button>
+      </div>
+    </nz-card>
+  </div>
+</div>

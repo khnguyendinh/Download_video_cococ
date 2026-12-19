@@ -20,7 +20,7 @@ import java.util.Map;
 
 /**
  * Convert audio + ảnh nền → MP4:
- *   GET  /api/convert/pick?type=audio|image — mở hộp thoại chọn file của Windows, trả về đường dẫn
+ *   GET  /api/convert/pick?type=audio|image|video — mở hộp thoại chọn file của Windows, trả về đường dẫn
  *   POST /api/convert/start                 — bắt đầu convert { audioPaths, imagePath }
  *   GET  /api/convert/status/{id}           — trạng thái + phần trăm
  *   POST /api/convert/cancel/{id}           — huỷ
@@ -35,6 +35,8 @@ public class ConvertController {
             "File audio|*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg;*.opus;*.wma;*.aiff;*.aif;*.amr;*.ac3|Tất cả file|*.*";
     static final String IMAGE_FILTER =
             "Ảnh|*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif;*.tif;*.tiff|Tất cả file|*.*";
+    static final String VIDEO_FILTER =
+            "File video|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.flv;*.ts;*.m4v;*.wmv;*.mpg;*.mpeg;*.3gp|Tất cả file|*.*";
 
     private final AudioToVideoService convertService;
 
@@ -46,13 +48,14 @@ public class ConvertController {
 
     @GetMapping("/pick")
     public ResponseEntity<?> pick(@RequestParam(defaultValue = "audio") String type) {
-        boolean audio = !"image".equals(type);
-        log.info("Mở hộp thoại chọn file: {}", audio ? "audio" : "image");
+        String kind = "image".equals(type) || "video".equals(type) ? type : "audio";
+        log.info("Mở hộp thoại chọn file: {}", kind);
         try {
-            List<String> files = openFileDialog(
-                    audio ? "Chọn file audio (chọn được nhiều file)" : "Chọn ảnh nền",
-                    audio ? AUDIO_FILTER : IMAGE_FILTER,
-                    audio);
+            List<String> files = switch (kind) {
+                case "image" -> openFileDialog("Chọn ảnh nền", IMAGE_FILTER, false);
+                case "video" -> openFileDialog("Chọn file video (chọn được nhiều file)", VIDEO_FILTER, true);
+                default -> openFileDialog("Chọn file audio (chọn được nhiều file)", AUDIO_FILTER, true);
+            };
             if (!files.isEmpty()) {
                 File parent = new File(files.get(0)).getParentFile();
                 if (parent != null) lastDir = parent.getAbsolutePath();

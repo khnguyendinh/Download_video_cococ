@@ -126,7 +126,7 @@ export class ApiService {
   // ─── Convert audio + ảnh → MP4 ───────────────────────────────
 
   /** Mở hộp thoại chọn file của Windows (phía backend) → trả về đường dẫn thật */
-  pickFiles(type: 'audio' | 'image'): Observable<{ files: string[] }> {
+  pickFiles(type: 'audio' | 'image' | 'video'): Observable<{ files: string[] }> {
     const params = new HttpParams().set('type', type);
     return this.http.get<{ files: string[] }>(`${this.baseUrl}/api/convert/pick`, { params });
   }
@@ -141,6 +141,20 @@ export class ApiService {
 
   cancelConvert(jobId: string): Observable<any> {
     return this.http.post(`${this.baseUrl}/api/convert/cancel/${jobId}`, {});
+  }
+
+  // ─── Ghép nhiều video thành 1 ───────────────────────────────
+
+  startJoin(payload: { paths: string[]; mode: JoinMode; outputName?: string }): Observable<JoinJob> {
+    return this.http.post<JoinJob>(`${this.baseUrl}/api/join/start`, payload);
+  }
+
+  getJoinStatus(jobId: string): Observable<JoinJob> {
+    return this.http.get<JoinJob>(`${this.baseUrl}/api/join/status/${jobId}`);
+  }
+
+  cancelJoin(jobId: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/api/join/cancel/${jobId}`, {});
   }
 }
 
@@ -212,6 +226,21 @@ export interface ConvertItem {
   progress: number;
   durationSec: number;
   error?: string;
+}
+
+export type JoinMode = 'COPY' | 'REENCODE';
+
+export interface JoinJob {
+  id: string;
+  mode: JoinMode;
+  status: 'RUNNING' | 'DONE' | 'ERROR' | 'CANCELLED';
+  inputs: { path: string; name: string; durationSec: number }[];
+  outputPath: string;
+  phase: string;
+  progress: number;
+  totalDurationSec: number;
+  error?: string;
+  autoReencodeReason?: string;
 }
 
 export interface ConvertJob {
