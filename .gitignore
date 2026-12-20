@@ -41,3 +41,8 @@ backend/browser-profile/
 packaging/.cache/
 packaging/build/
 dist/
+
+# Key Google / phien dang nhap YouTube (SECRET)
+MyKey/
+client_secret*.json
+**/StoredCredential

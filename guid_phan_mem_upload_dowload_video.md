@@ -1,8 +1,11 @@
-B1 Tải app về cài 
+# B1 Tải app về cài
+
+Tải file `VideoDownloader-Setup-....exe` ở đây: https://github.com/khnguyendinh/Download_video_cococ/releases/latest
+
 Chưa có file đăng nhập Google (client_secret_....json) do chưa có key  ở B3 
 
 
-B2 tạo app ở google api để cho phép upload video
+# B2 tạo app ở google api để cho phép upload video
 
 Làm lần đầu mất khoảng 10 phút, miễn phí, không cần thẻ. Giao diện Google hay đổi nên tên nút có thể hơi khác.
 
@@ -24,7 +27,7 @@ Làm lần đầu mất khoảng 10 phút, miễn phí, không cần thẻ. Giao
 - **Contact Information**: nhập email của bạn.
 - Tick đồng ý điều khoản → **Create**.
 
-vào mục Branch để mà cấu hình nữa là xong .
+vào mục **Branding** để mà cấu hình nữa là xong .
 
 **4. Chuyển sang chạy chính thức**
 - Menu trái → **Audience** → **Publish app** → **Confirm**.  Publish nhé
@@ -32,7 +35,7 @@ vào mục Branch để mà cấu hình nữa là xong .
 
 Vướng bước nào thì chụp màn hình gửi tôi, nhớ **che phần Client secret**.
 
-B3 tải key về
+# B3 tải key về
 
 **5. Tạo và tải key**
 - Menu trái → **Clients** → **Create client**.
@@ -58,15 +61,25 @@ Tài khoản Google đã kết nối. Vậy là dùng key được rồi nhé.
 - **Sao lưu:** chép key vào `MyKey`, không gửi cho ai.
 
 
-B4 tạo playlist ở youtube ,nơi sẽ upload lên 
-https://studio.youtube.com/playlist/PLE9zdCqVMDaI/videos
+# B4 tạo playlist ở youtube, nơi sẽ upload lên
 
-B5 Tải video về . vào http://localhost:8080/
+Vào https://studio.youtube.com rồi tự tạo playlist trên kênh của bạn.
+
+# B5 Tải video về
+
+Vào http://localhost:8080/
+
 Đang tải rồi nhé,
 
-B6 tải xong thì upload lên nhé. Hiện tải xong 1 file rồi , tôi demo upload lên luôn nhé.
+# B6 tải xong thì upload lên nhé
+
+Hiện tải xong 1 file rồi , tôi demo upload lên luôn nhé.
+
 vào tab http://localhost:8080/upload
+
 đang up lên rồi nhé,
+
 Upload done, đợi 10p để youtube nó xử lý nhé keke.
+
 DONE ....
 
