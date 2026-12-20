@@ -1,0 +1,61 @@
+# Tự build file cài đặt Windows (.exe) và đăng lên GitHub Releases.
+# Cách 1: git tag v1.0.5 && git push origin v1.0.5
+# Cách 2: trên web, tab Actions -> "Build và phát hành exe" -> Run workflow -> nhập 1.0.5
+name: Build và phát hành exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Số phiên bản, ví dụ 1.0.5 (phải lớn hơn bản trước)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      INPUT_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Kiểm tra số phiên bản
+        shell: bash
+        run: |
+          V="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          V="${V#v}"
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Phiên bản phải có dạng 1.0.5"; exit 1; }
+          if gh release view "v$V" >/dev/null 2>&1; then echo "::error::Đã có release v$V, hãy tăng số phiên bản"; exit 1; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "18"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Dùng Windows PowerShell 5.1 giống khi build trên máy cá nhân
+      - name: Build exe
+        shell: powershell
+        run: .\packaging\build-exe.ps1 -Version $env:VERSION
+
+      - name: Đăng lên Releases
+        shell: bash
+        run: |
+          gh release create "v$VERSION" \
+            "dist/VideoDownloader-Setup-$VERSION.exe" \
+            "dist/VideoDownloader-$VERSION-portable.zip" \
+            --target "$GITHUB_SHA" --title "Video Downloader $VERSION" --generate-notes --latest
